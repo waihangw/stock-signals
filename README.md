@@ -65,3 +65,5 @@ Update later: git pull && sudo docker compose up -d --build
     python -m app.report
 30 stocks over three periods. Also in the Actions tab under "Backtest report" (download report.csv).
 The stocks are well-known names picked today, which flatters past results.
+
+Compare alternative rules: python -m app.compare
