@@ -60,3 +60,8 @@ GitHub may start scheduled runs late.
 5. Once this works, disable the "Daily alerts" workflow in the Actions tab to avoid duplicates.
 
 Update later: git pull && sudo docker compose up -d --build
+
+## Backtest report
+    python -m app.report
+30 stocks over three periods. Also in the Actions tab under "Backtest report" (download report.csv).
+The stocks are well-known names picked today, which flatters past results.
