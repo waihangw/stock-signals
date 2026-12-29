@@ -1,11 +1,10 @@
-"""Send today's BUY and SELL signals to Telegram.
+"""Send today's BUY and SELL signals to your phone through ntfy.
 
     python -m app.notify             # send only new signals from today's US close
     python -m app.notify --summary   # send the status of every stock (setup test)
     python -m app.notify --dry-run   # print instead of sending
 """
 import argparse
-import json
 import os
 import sys
 import urllib.error
@@ -50,21 +49,23 @@ def build_message(rows: list[dict], failed: list[str], today: str, summary: bool
 
 
 def send(text: str) -> None:
-    token, chat_id = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat_id:
-        raise RuntimeError("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID")
+    topic = os.getenv("NTFY_TOPIC")
+    if not topic:
+        raise RuntimeError("Set NTFY_TOPIC")
+    server = os.getenv("NTFY_SERVER") or "https://ntfy.sh"
     request = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        data=json.dumps({"chat_id": chat_id, "text": text[:4000]}).encode(),
-        headers={"Content-Type": "application/json"},
+        f"{server.rstrip('/')}/{topic}",
+        data=text[:3500].encode(),  # ntfy limits message size
+        headers={"Title": "Stock signals"},
+        method="POST",
     )
-    # Never print the URL: it contains the bot token.
+    # Never print the URL: anyone who knows the topic can read the alerts.
     try:
         urllib.request.urlopen(request, timeout=20)
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Telegram rejected the message (HTTP {e.code})") from None
+        raise RuntimeError(f"ntfy rejected the message (HTTP {e.code})") from None
     except urllib.error.URLError:
-        raise RuntimeError("Could not reach Telegram") from None
+        raise RuntimeError("Could not reach ntfy") from None
 
 
 def main() -> None:

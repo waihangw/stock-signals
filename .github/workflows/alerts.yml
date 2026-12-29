@@ -16,6 +16,5 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m app.notify ${{ github.event_name == 'workflow_dispatch' && '--summary' || '' }}
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           WATCHLIST: ${{ vars.WATCHLIST }}

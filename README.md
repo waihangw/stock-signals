@@ -30,12 +30,11 @@ PowerShell: $env:DEMO="1"
 - No login. Keep it on your own machine unless you add one.
 - Backtests are not a promise of future results. Not financial advice.
 
-## Telegram alerts
-1. In Telegram, message @BotFather, send /newbot and copy the token.
-2. Send your new bot any message, then open
-   https://api.telegram.org/bot<TOKEN>/getUpdates and copy the number at chat > id.
-3. In the GitHub repo: Settings > Secrets and variables > Actions, add secrets
-   TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. Never commit the token.
+## Phone alerts (ntfy)
+1. Install the ntfy app (Android or iOS).
+2. Make up a long random topic name and subscribe to it in the app.
+   Anyone who knows the name can read your alerts, so never commit it.
+3. In the GitHub repo: Settings > Secrets and variables > Actions, add the secret NTFY_TOPIC.
 4. Optional: add a variable WATCHLIST, e.g. AAPL,MSFT,TSLA
 5. Actions tab > Daily alerts > Run workflow. You should get a summary.
 
@@ -51,10 +50,10 @@ GitHub may start scheduled runs late.
        curl -fsSL https://get.docker.com | sudo sh
        git clone https://github.com/waihangw/stock-signals   # private repo: use a token or deploy key
        cd stock-signals
-       cp .env.example .env && nano .env      # add your Telegram token and chat id
+       cp .env.example .env && nano .env      # add your NTFY_TOPIC
        sudo docker compose up -d --build
 
-3. You should get "worker started" on Telegram. Logs: sudo docker compose logs -f worker
+3. You should get "worker started" notification. Logs: sudo docker compose logs -f worker
 4. Dashboard, from your computer (needs the gcloud CLI):
    gcloud compute ssh VM_NAME -- -L 8000:localhost:8000
    then open http://localhost:8000
