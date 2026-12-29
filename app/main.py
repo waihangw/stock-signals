@@ -20,8 +20,11 @@ def analyse(symbol: str, start: str, rules: Rules) -> dict:
     if not SYMBOL.match(symbol):
         raise HTTPException(400, "Invalid symbol")
     try:
-        res = run(data.get_prices(symbol, live=True), data.get_prices("SPY", live=True), start, rules)
-        res["latest"]["provisional"] = data.is_provisional(res["latest"]["date"])
+        prices = data.get_prices(symbol, live=True)
+        provisional = len(prices) > 0 and data.is_provisional(prices.index[-1].strftime("%Y-%m-%d"))
+        res = run(prices, data.get_prices("SPY", live=True), start, rules, provisional)
+        res["latest"]["provisional"] = provisional
+        res["latest"]["stale"] = data.is_stale(res["latest"]["date"])
         return res
     except ValueError as e:
         raise HTTPException(404, str(e))
@@ -31,7 +34,10 @@ def analyse(symbol: str, start: str, rules: Rules) -> dict:
 
 
 def rules_from(rsi_buy: float, rsi_sell: float, stop_pct: float, market_filter: bool) -> Rules:
-    return Rules(rsi_buy=rsi_buy, rsi_sell=rsi_sell, stop_pct=stop_pct, use_market_filter=market_filter)
+    try:
+        return Rules(rsi_buy=rsi_buy, rsi_sell=rsi_sell, stop_pct=stop_pct, use_market_filter=market_filter)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/scan")

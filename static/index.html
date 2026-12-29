@@ -90,7 +90,7 @@ async function scan(e) {
     const order = { BUY: 0, SELL: 1, HOLD: 2, WAIT: 3 };
     rows.sort((a, b) => (order[a.signal] ?? 4) - (order[b.signal] ?? 4));
     $("rows").replaceChildren(...rows.map(r => {
-      const tr = r.error ? row([r.symbol, r.error]) : row([r.symbol, r.signal + (r.provisional ? " (provisional)" : ""), r.close, r.date, r.trend,
+      const tr = r.error ? row([r.symbol, r.error]) : row([r.symbol, r.signal + (r.provisional ? " (provisional)" : "") + (r.stale ? " (old data)" : ""), r.close, r.date, r.trend,
         r.market, r.rsi, r.macd, r.vol_ratio + "x", r.breakout ? "Yes" : "No"]);
       if (!r.error) {
         tr.children[1].className = r.signal;
@@ -148,7 +148,7 @@ async function show(symbol, tr) {
 
     const s = d.stats;
     $("stats").textContent = `${symbol} | Strategy ${s.strategy_return}% (worst drop ${s.strategy_drawdown}%) | ` +
-      `Buy and hold ${s.hold_return}% (worst drop ${s.hold_drawdown}%) | ${s.trades} closed trades, ${s.win_rate ?? "-"}% winners`;
+      `Buy and hold ${s.hold_return}% (worst drop ${s.hold_drawdown}%) | in the market ${s.time_in_market}% of days | ${s.trades} closed trades, ${s.win_rate ?? "-"}% winners`;
 
     $("trades").replaceChildren(
       row(["Bought", "Price", "Sold", "Price", "Reason", "Result %"], "th"),

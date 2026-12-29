@@ -54,12 +54,24 @@ def _yahoo(symbol: str) -> pd.DataFrame:
     return df
 
 
+def clean(df: pd.DataFrame) -> pd.DataFrame:
+    """Sort, de-duplicate and drop rows that cannot be real candles."""
+    df = df[~df.index.duplicated(keep="last")].sort_index().dropna()
+    good = (df[["open", "high", "low", "close"]] > 0).all(axis=1) & (df["high"] >= df["low"])
+    return df[good]
+
+
+def is_stale(date: str) -> bool:
+    """True if the newest candle is older than a long weekend."""
+    return (ny_now().date() - pd.Timestamp(date).date()).days > 5
+
+
 def get_prices(symbol: str, live: bool = False) -> pd.DataFrame:
     """With live=True, keep today's unfinished candle (last price so far)."""
     hit = _cache.get(symbol)
     if hit and time.time() - hit[0] < CACHE_SECONDS:
         df = hit[1]
     else:
-        df = _demo(symbol) if DEMO else _yahoo(symbol)
+        df = clean(_demo(symbol) if DEMO else _yahoo(symbol))
         _cache[symbol] = (time.time(), df)
     return df if live else _drop_unfinished_day(df)

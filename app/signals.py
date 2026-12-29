@@ -16,13 +16,30 @@ class Rules:
     commission: float = 0.001  # 0.1% per side
     slippage: float = 0.02     # USD per share per fill
 
+    def __post_init__(self):
+        if self.rsi_buy >= self.rsi_sell:
+            raise ValueError("RSI buy level must be below the sell level")
+
+
+CAPITAL = 10_000.0
+
+
+def _wilder(values: pd.Series, length: int) -> pd.Series:
+    """Wilder smoothing: seeded with a simple average, as TradingView does."""
+    seeded = values.copy()
+    seeded.iloc[: length - 1] = float("nan")
+    if len(values) >= length:
+        seeded.iloc[length - 1] = values.iloc[:length].mean()
+    return seeded.ewm(alpha=1 / length, adjust=False).mean()
+
 
 def rsi(close: pd.Series, length: int) -> pd.Series:
-    """Wilder-style RSI."""
-    delta = close.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1 / length, adjust=False, min_periods=length).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1 / length, adjust=False, min_periods=length).mean()
-    return 100 - 100 / (1 + gain / loss)
+    delta = close.diff().iloc[1:]
+    gain = _wilder(delta.clip(lower=0), length)
+    loss = _wilder(-delta.clip(upper=0), length)
+    out = 100 * gain / (gain + loss)
+    out[(gain + loss) == 0] = 50.0  # price never moved
+    return out.reindex(close.index)
 
 
 def add_indicators(df: pd.DataFrame, spy: pd.DataFrame, r: Rules) -> pd.DataFrame:
@@ -41,19 +58,26 @@ def add_indicators(df: pd.DataFrame, spy: pd.DataFrame, r: Rules) -> pd.DataFram
     return out
 
 
-def run(df: pd.DataFrame, spy: pd.DataFrame, start: str, r: Rules = Rules()) -> dict:
-    """Signals are decided on a day's close and filled at the next day's open."""
+def run(df: pd.DataFrame, spy: pd.DataFrame, start: str, r: Rules = Rules(),
+        provisional: bool = False) -> dict:
+    """provisional=True means the last candle is unfinished: it can raise a
+    signal, but it is left out of the performance figures."""
     d = add_indicators(df, spy, r)
     d = d[(d.index >= pd.Timestamp(start)) & d["slow_ma"].notna()]
     if len(d) < 2:
         raise ValueError("Not enough history for this symbol and start date")
+    return simulate(d, r, provisional)
+
+
+def simulate(d: pd.DataFrame, r: Rules, provisional: bool = False) -> dict:
+    """Signals are decided on a day's close and filled at the next day's open."""
 
     prev_rsi = d["rsi"].shift(1)
     prev_above = (d["close"] >= d["slow_ma"]).shift(1, fill_value=False)
 
-    cash, shares, entry = 10_000.0, 0.0, 0.0
+    cash, shares, entry = CAPITAL, 0.0, 0.0
     pending = None  # "buy" or "sell", filled at the next open
-    markers, trades, equity = [], [], []
+    markers, trades, equity, invested = [], [], [], []
     last_event = None
 
     def close_position(day, price, reason):
@@ -102,17 +126,26 @@ def run(df: pd.DataFrame, spy: pd.DataFrame, start: str, r: Rules = Rules()) -> 
                 last_event = ("BUY", "RSI recovery")
 
         equity.append(cash + shares * row["close"])
+        invested.append(shares > 0)
 
     for t in trades:
         t.pop("pending_reason", None)
 
-    curve = pd.Series(equity, index=d.index)
-    hold = d["close"] / d["open"].iat[0]
-    closed = [t for t in trades if "exit" in t]
+    # Buy and hold pays the same entry costs as the strategy.
+    hold_shares = CAPITAL / ((d["open"].iat[0] + r.slippage) * (1 + r.commission))
+    done = len(d) - 1 if provisional else len(d)  # completed days only
+    curve = pd.Series(equity[:done])
+    hold = pd.Series(hold_shares * d["close"].to_numpy()[:done])
+    cutoff = d.index[done - 1].strftime("%Y-%m-%d")
+    closed = [t for t in trades if "exit" in t and t["exit_date"] <= cutoff]
     last = d.iloc[-1]
 
-    def drawdown(s):
-        return round(float((s / s.cummax() - 1).min()) * 100, 1)
+    def total_return(values):
+        return round((float(values.iat[-1]) / CAPITAL - 1) * 100, 1)
+
+    def drawdown(values):
+        full = pd.concat([pd.Series([CAPITAL]), values], ignore_index=True)
+        return round(float((full / full.cummax() - 1).min()) * 100, 1)
 
     return {
         "data": d,
@@ -131,10 +164,11 @@ def run(df: pd.DataFrame, spy: pd.DataFrame, start: str, r: Rules = Rules()) -> 
             "breakout": bool(last["breakout"]),
         },
         "stats": {
-            "strategy_return": round((equity[-1] / 10_000 - 1) * 100, 1),
-            "hold_return": round((float(hold.iat[-1]) - 1) * 100, 1),
+            "strategy_return": total_return(curve),
+            "hold_return": total_return(hold),
             "strategy_drawdown": drawdown(curve),
             "hold_drawdown": drawdown(hold),
+            "time_in_market": round(100 * sum(invested[:done]) / done, 1),
             "trades": len(closed),
             "win_rate": round(100 * sum(t["pnl_pct"] > 0 for t in closed) / len(closed), 1) if closed else None,
         },
