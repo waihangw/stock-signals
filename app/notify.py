@@ -52,7 +52,7 @@ def build_message(rows: list[dict], failed: list[str], today: str, summary: bool
 def send(text: str) -> None:
     token, chat_id = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
-        sys.exit("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID")
+        raise RuntimeError("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID")
     request = urllib.request.Request(
         f"https://api.telegram.org/bot{token}/sendMessage",
         data=json.dumps({"chat_id": chat_id, "text": text[:4000]}).encode(),
@@ -62,9 +62,9 @@ def send(text: str) -> None:
     try:
         urllib.request.urlopen(request, timeout=20)
     except urllib.error.HTTPError as e:
-        sys.exit(f"Telegram rejected the message (HTTP {e.code})")
+        raise RuntimeError(f"Telegram rejected the message (HTTP {e.code})") from None
     except urllib.error.URLError:
-        sys.exit("Could not reach Telegram")
+        raise RuntimeError("Could not reach Telegram") from None
 
 
 def main() -> None:
@@ -84,7 +84,10 @@ def main() -> None:
     elif args.dry_run:
         print(message)
     else:
-        send(message)
+        try:
+            send(message)
+        except RuntimeError as e:
+            sys.exit(str(e))
         print("Sent")
     if failed:
         sys.exit(1)  # marks the run as failed so GitHub notifies you

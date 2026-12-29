@@ -90,7 +90,7 @@ async function scan(e) {
     const order = { BUY: 0, SELL: 1, HOLD: 2, WAIT: 3 };
     rows.sort((a, b) => (order[a.signal] ?? 4) - (order[b.signal] ?? 4));
     $("rows").replaceChildren(...rows.map(r => {
-      const tr = r.error ? row([r.symbol, r.error]) : row([r.symbol, r.signal, r.close, r.date, r.trend,
+      const tr = r.error ? row([r.symbol, r.error]) : row([r.symbol, r.signal + (r.provisional ? " (provisional)" : ""), r.close, r.date, r.trend,
         r.market, r.rsi, r.macd, r.vol_ratio + "x", r.breakout ? "Yes" : "No"]);
       if (!r.error) {
         tr.children[1].className = r.signal;
@@ -99,7 +99,8 @@ async function scan(e) {
       }
       return tr;
     }));
-    const first = rows.findIndex(r => !r.error);
+    let first = rows.findIndex(r => !r.error && r.symbol === selected);  // keep the open chart
+    if (first < 0) first = rows.findIndex(r => !r.error);
     if (first >= 0) show(rows[first].symbol, $("rows").children[first]);
   } catch (err) { $("banner").textContent = err.message; }
 }
@@ -156,6 +157,7 @@ async function show(symbol, tr) {
 }
 
 $("form").onsubmit = scan;
+setInterval(scan, 5 * 60 * 1000);
 scan();
 </script>
 </body>

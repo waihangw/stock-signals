@@ -20,7 +20,9 @@ def analyse(symbol: str, start: str, rules: Rules) -> dict:
     if not SYMBOL.match(symbol):
         raise HTTPException(400, "Invalid symbol")
     try:
-        return run(data.get_prices(symbol), data.get_prices("SPY"), start, rules)
+        res = run(data.get_prices(symbol, live=True), data.get_prices("SPY", live=True), start, rules)
+        res["latest"]["provisional"] = data.is_provisional(res["latest"]["date"])
+        return res
     except ValueError as e:
         raise HTTPException(404, str(e))
     except Exception:

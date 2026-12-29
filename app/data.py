@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 DEMO = os.getenv("DEMO") == "1"
-CACHE_SECONDS = 900
+CACHE_SECONDS = 240  # shorter than the 5-minute check interval
 _cache: dict[str, tuple[float, pd.DataFrame]] = {}
 
 
@@ -27,10 +27,18 @@ def _demo(symbol: str) -> pd.DataFrame:
     }, index=idx)
 
 
+def ny_now() -> datetime:
+    return datetime.now(ZoneInfo("America/New_York"))
+
+
+def is_provisional(date: str) -> bool:
+    """True when this is today's candle and the US close is not final yet."""
+    now = ny_now()
+    return date == now.strftime("%Y-%m-%d") and (now.hour, now.minute) < (16, 15)
+
+
 def _drop_unfinished_day(df: pd.DataFrame) -> pd.DataFrame:
-    """Ignore today's candle until the US market has closed."""
-    now = datetime.now(ZoneInfo("America/New_York"))
-    if len(df) and df.index[-1].date() == now.date() and (now.hour, now.minute) < (16, 15):
+    if len(df) and is_provisional(df.index[-1].strftime("%Y-%m-%d")):
         return df.iloc[:-1]
     return df
 
@@ -46,11 +54,12 @@ def _yahoo(symbol: str) -> pd.DataFrame:
     return df
 
 
-def get_prices(symbol: str) -> pd.DataFrame:
+def get_prices(symbol: str, live: bool = False) -> pd.DataFrame:
+    """With live=True, keep today's unfinished candle (last price so far)."""
     hit = _cache.get(symbol)
     if hit and time.time() - hit[0] < CACHE_SECONDS:
         df = hit[1]
     else:
         df = _demo(symbol) if DEMO else _yahoo(symbol)
         _cache[symbol] = (time.time(), df)
-    return _drop_unfinished_day(df)
+    return df if live else _drop_unfinished_day(df)

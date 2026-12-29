@@ -1,0 +1,20 @@
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"   # not public: the app has no login
+    logging: &logs
+      options: {max-size: "5m", max-file: "3"}
+  worker:
+    build: .
+    restart: unless-stopped
+    command: python -m app.worker
+    env_file: .env
+    environment:
+      STATE_FILE: /data/state.json
+    volumes:
+      - state:/data
+    logging: *logs
+volumes:
+  state:
