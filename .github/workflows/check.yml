@@ -14,3 +14,5 @@ jobs:
       - run: python -m pytest -q
       - name: Live data check (sends nothing)
         run: python -m app.notify --summary --dry-run
+      - name: Live market health
+        run: python -m app.health

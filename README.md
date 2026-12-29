@@ -68,3 +68,5 @@ The stocks are well-known names picked today, which flatters past results.
 
 Compare alternative rules: python -m app.compare
 Published monthly ETF rules: python -m app.rotation
+
+The dashboard shows a monthly market health panel (app/health.py).

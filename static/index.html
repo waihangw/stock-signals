@@ -23,11 +23,20 @@
   #stats { margin:12px 0 6px; line-height:1.8; }
   #chart { height:380px; } #rsi { height:130px; margin-top:6px; }
   #banner { color:#f5b942; }
+  #health { background:#1a2132; border-radius:8px; padding:10px 12px; margin-bottom:12px; line-height:1.6; }
+  #health small { color:#9aa4b8; display:block; }
+  .Healthy { color:#2ecc71; } .Mixed { color:#f5b942; } .Weak { color:#ff5c5c; }
   footer { color:#9aa4b8; font-size:12px; margin-top:12px; }
 </style>
 </head>
 <body>
 <h1>US Stock Signals</h1>
+<section id="health">
+  <strong>Market health (monthly): <span id="h-status">Loading...</span></strong>
+  <div id="h-trend"></div>
+  <div id="h-momentum"></div>
+  <small id="h-note"></small>
+</section>
 <form id="form">
   <label>Watchlist<input id="symbols" size="34"></label>
   <label>From<input id="start" type="date" value="2015-01-01"></label>
@@ -105,6 +114,23 @@ async function scan(e) {
   } catch (err) { $("banner").textContent = err.message; }
 }
 
+async function loadHealth() {
+  try {
+    const h = await getJSON("/api/health");
+    $("h-status").textContent = h.status + (h.demo ? " (DEMO, made-up prices)" : "");
+    $("h-status").className = h.status;
+    $("h-trend").textContent = `10-month trend: SPY is ${Math.abs(h.vs_10m_average_pct)}% ` +
+      `${h.trend_ok ? "above" : "below"} its average`;
+    $("h-momentum").textContent = `12-month momentum: SPY ${h.return_12m_pct}% vs cash-like bonds ${h.cash_12m_pct}%`;
+    $("h-note").textContent = `Month ending ${h.as_of}. In a 2007-2026 test these rules cut the worst drop ` +
+      `(about -30% to -34% vs -55%) but earned less per year (7.6-7.9% vs 10.6%). A risk gauge, not a forecast.`;
+  } catch (err) {
+    $("h-status").textContent = "unavailable";
+    $("h-status").className = "";
+    for (const id of ["h-trend", "h-momentum", "h-note"]) $(id).textContent = "";
+  }
+}
+
 function makeChart(id) {
   const el = $(id);
   const chart = LightweightCharts.createChart(el, {
@@ -157,7 +183,8 @@ async function show(symbol, tr) {
 }
 
 $("form").onsubmit = scan;
-setInterval(scan, 5 * 60 * 1000);
+setInterval(() => { loadHealth(); scan(); }, 5 * 60 * 1000);
+loadHealth();
 scan();
 </script>
 </body>

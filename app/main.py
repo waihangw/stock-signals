@@ -7,7 +7,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 
-from . import data
+from . import data, health
 from .signals import Rules, run
 
 app = FastAPI(title="Stock Signals")
@@ -38,6 +38,15 @@ def rules_from(rsi_buy: float, rsi_sell: float, stop_pct: float, market_filter: 
         return Rules(rsi_buy=rsi_buy, rsi_sell=rsi_sell, stop_pct=stop_pct, use_market_filter=market_filter)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/health")
+def market_health():
+    try:
+        return health.current()
+    except Exception:
+        log.exception("Failed to assess market health")
+        raise HTTPException(502, "Could not load market data")
 
 
 @app.get("/api/scan")
