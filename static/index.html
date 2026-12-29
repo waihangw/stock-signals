@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Signals</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  body { margin:0; padding:12px; font:14px system-ui,sans-serif; background:#0f1420; color:#e6e9f0; }
+  h1 { font-size:20px; margin:0 0 10px; }
+  form { display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin-bottom:12px; }
+  label { display:flex; flex-direction:column; gap:2px; font-size:12px; color:#9aa4b8; }
+  input, button { background:#1a2132; color:inherit; border:1px solid #2c3650; border-radius:6px; padding:6px 8px; }
+  input[type=number] { width:70px; }
+  button { background:#2f6feb; cursor:pointer; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; white-space:nowrap; }
+  th, td { padding:6px 10px; text-align:left; border-bottom:1px solid #232c42; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover, tr.active { background:#1a2132; }
+  .BUY { color:#2ecc71; font-weight:700; } .SELL { color:#ff5c5c; font-weight:700; }
+  .HOLD { color:#f5b942; } .WAIT { color:#9aa4b8; }
+  #stats { margin:12px 0 6px; line-height:1.8; }
+  #chart { height:380px; } #rsi { height:130px; margin-top:6px; }
+  #banner { color:#f5b942; }
+  footer { color:#9aa4b8; font-size:12px; margin-top:12px; }
+</style>
+</head>
+<body>
+<h1>US Stock Signals</h1>
+<form id="form">
+  <label>Watchlist<input id="symbols" size="34"></label>
+  <label>From<input id="start" type="date" value="2015-01-01"></label>
+  <label>RSI buy<input id="rsi_buy" type="number" value="40"></label>
+  <label>RSI sell<input id="rsi_sell" type="number" value="70"></label>
+  <label>Stop %<input id="stop_pct" type="number" value="8" step="0.5"></label>
+  <label>SPY filter<input id="market_filter" type="checkbox" checked></label>
+  <button>Scan</button>
+</form>
+<div id="banner"></div>
+<div class="scroll"><table>
+  <thead><tr><th>Symbol</th><th>Signal</th><th>Close</th><th>Date</th><th>Trend</th><th>SPY</th><th>RSI</th><th>MACD</th><th>Volume</th><th>Breakout</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table></div>
+<div id="stats"></div>
+<div id="chart"></div>
+<div id="rsi"></div>
+<div class="scroll"><table id="trades"></table></div>
+<footer>Signals come from fixed rules tested on past data. HOLD and SELL refer to the simulated position, not your own holdings. Not financial advice.</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEFAULTS = "AAPL,MSFT,NVDA,AMZN,GOOGL,SPY,QQQ";
+let charts = [], selected = null;
+
+try { $("symbols").value = localStorage.getItem("watchlist") || DEFAULTS; }
+catch { $("symbols").value = DEFAULTS; }
+
+const params = () => new URLSearchParams({
+  start: $("start").value, rsi_buy: $("rsi_buy").value, rsi_sell: $("rsi_sell").value,
+  stop_pct: $("stop_pct").value, market_filter: $("market_filter").checked
+});
+
+async function getJSON(url) {
+  const res = await fetch(url);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Request failed");
+  return body;
+}
+
+function row(values, tag = "td") {
+  const tr = document.createElement("tr");
+  for (const v of values) {
+    const cell = document.createElement(tag);
+    cell.textContent = v ?? "-";
+    tr.append(cell);
+  }
+  return tr;
+}
+
+async function scan(e) {
+  e?.preventDefault();
+  const q = params();
+  q.set("symbols", $("symbols").value);
+  try { localStorage.setItem("watchlist", $("symbols").value); } catch {}
+  $("banner").textContent = "Loading...";
+  try {
+    const { rows, demo } = await getJSON("/api/scan?" + q);
+    $("banner").textContent = demo ? "DEMO MODE: prices are made up." : "";
+    const order = { BUY: 0, SELL: 1, HOLD: 2, WAIT: 3 };
+    rows.sort((a, b) => (order[a.signal] ?? 4) - (order[b.signal] ?? 4));
+    $("rows").replaceChildren(...rows.map(r => {
+      const tr = r.error ? row([r.symbol, r.error]) : row([r.symbol, r.signal, r.close, r.date, r.trend,
+        r.market, r.rsi, r.macd, r.vol_ratio + "x", r.breakout ? "Yes" : "No"]);
+      if (!r.error) {
+        tr.children[1].className = r.signal;
+        tr.title = r.reason;
+        tr.onclick = () => show(r.symbol, tr);
+      }
+      return tr;
+    }));
+    const first = rows.findIndex(r => !r.error);
+    if (first >= 0) show(rows[first].symbol, $("rows").children[first]);
+  } catch (err) { $("banner").textContent = err.message; }
+}
+
+function makeChart(id) {
+  const el = $(id);
+  const chart = LightweightCharts.createChart(el, {
+    autoSize: true,
+    layout: { background: { color: "#0f1420" }, textColor: "#9aa4b8" },
+    grid: { vertLines: { color: "#1c2436" }, horzLines: { color: "#1c2436" } },
+    rightPriceScale: { minimumWidth: 70 }
+  });
+  charts.push(chart);
+  return chart;
+}
+
+async function show(symbol, tr) {
+  selected = symbol;
+  document.querySelectorAll("tr.active").forEach(x => x.classList.remove("active"));
+  tr?.classList.add("active");
+  try {
+    const d = await getJSON(`/api/stock/${encodeURIComponent(symbol)}?` + params());
+    if (selected !== symbol) return;  // a newer click won
+    charts.forEach(c => c.remove()); charts = [];
+
+    const price = makeChart("chart");
+    const candles = price.addCandlestickSeries();
+    candles.setData(d.candles);
+    candles.setMarkers(d.markers.map(m => m.type === "BUY"
+      ? { time: m.time, position: "belowBar", shape: "arrowUp", color: "#2ecc71", text: "BUY" }
+      : { time: m.time, position: "aboveBar", shape: "arrowDown", color: "#ff5c5c", text: "SELL" }));
+    price.addLineSeries({ color: "#f5b942", lineWidth: 2, title: "200 MA" }).setData(d.slow_ma);
+    price.addLineSeries({ color: "#4aa3ff", lineWidth: 1, title: "50 MA" }).setData(d.fast_ma);
+
+    const osc = makeChart("rsi");
+    const line = osc.addLineSeries({ color: "#b58cff", lineWidth: 1, title: "RSI" });
+    line.setData(d.rsi);
+    for (const level of [+$("rsi_buy").value, +$("rsi_sell").value])
+      line.createPriceLine({ price: level, color: "#56607a", lineStyle: 2 });
+
+    const sync = (from, to) => from.timeScale().subscribeVisibleTimeRangeChange(r => r && to.timeScale().setVisibleRange(r));
+    sync(price, osc); sync(osc, price);
+    const n = d.candles.length;
+    price.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 250), to: n });
+
+    const s = d.stats;
+    $("stats").textContent = `${symbol} | Strategy ${s.strategy_return}% (worst drop ${s.strategy_drawdown}%) | ` +
+      `Buy and hold ${s.hold_return}% (worst drop ${s.hold_drawdown}%) | ${s.trades} closed trades, ${s.win_rate ?? "-"}% winners`;
+
+    $("trades").replaceChildren(
+      row(["Bought", "Price", "Sold", "Price", "Reason", "Result %"], "th"),
+      ...d.trades.slice(-10).reverse().map(t => row([t.entry_date, t.entry, t.exit_date ?? "open", t.exit, t.reason, t.pnl_pct])));
+  } catch (err) { $("banner").textContent = err.message; }
+}
+
+$("form").onsubmit = scan;
+scan();
+</script>
+</body>
+</html>

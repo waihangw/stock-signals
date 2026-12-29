@@ -1,0 +1,80 @@
+"""FastAPI backend. Also serves the frontend from ../static."""
+import logging
+import re
+from pathlib import Path
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
+
+from . import data
+from .signals import Rules, run
+
+app = FastAPI(title="Stock Signals")
+log = logging.getLogger("stock-signals")
+SYMBOL = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+
+
+def analyse(symbol: str, start: str, rules: Rules) -> dict:
+    symbol = symbol.strip().upper()
+    if not SYMBOL.match(symbol):
+        raise HTTPException(400, "Invalid symbol")
+    try:
+        return run(data.get_prices(symbol), data.get_prices("SPY"), start, rules)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    except Exception:
+        log.exception("Failed to analyse %s", symbol)
+        raise HTTPException(502, "Could not load market data")
+
+
+def rules_from(rsi_buy: float, rsi_sell: float, stop_pct: float, market_filter: bool) -> Rules:
+    return Rules(rsi_buy=rsi_buy, rsi_sell=rsi_sell, stop_pct=stop_pct, use_market_filter=market_filter)
+
+
+@app.get("/api/scan")
+def scan(
+    symbols: str,
+    start: str = Query("2015-01-01", pattern=r"^20\d\d-\d\d-\d\d$"),
+    rsi_buy: float = Query(40, ge=1, le=99),
+    rsi_sell: float = Query(70, ge=1, le=99),
+    stop_pct: float = Query(8, ge=0.5, le=50),
+    market_filter: bool = True,
+):
+    rules = rules_from(rsi_buy, rsi_sell, stop_pct, market_filter)
+    names = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))[:30]
+    rows = []
+    for name in names:
+        try:
+            res = analyse(name, start, rules)
+            rows.append({"symbol": name, **res["latest"], **res["stats"]})
+        except HTTPException as e:
+            rows.append({"symbol": name, "error": e.detail})
+    return {"demo": data.DEMO, "rows": rows}
+
+
+@app.get("/api/stock/{symbol}")
+def stock(
+    symbol: str,
+    start: str = Query("2015-01-01", pattern=r"^20\d\d-\d\d-\d\d$"),
+    rsi_buy: float = Query(40, ge=1, le=99),
+    rsi_sell: float = Query(70, ge=1, le=99),
+    stop_pct: float = Query(8, ge=0.5, le=50),
+    market_filter: bool = True,
+):
+    res = analyse(symbol, start, rules_from(rsi_buy, rsi_sell, stop_pct, market_filter))
+    d: pd.DataFrame = res.pop("data")
+    times = d.index.strftime("%Y-%m-%d")
+
+    def line(col):
+        return [{"time": t, "value": round(float(v), 2)} for t, v in zip(times, d[col]) if pd.notna(v)]
+
+    candles = [
+        {"time": t, "open": round(float(o), 2), "high": round(float(h), 2),
+         "low": round(float(l), 2), "close": round(float(c), 2)}
+        for t, o, h, l, c in zip(times, d["open"], d["high"], d["low"], d["close"])
+    ]
+    return {**res, "candles": candles, "slow_ma": line("slow_ma"), "fast_ma": line("fast_ma"), "rsi": line("rsi")}
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True), name="static")
