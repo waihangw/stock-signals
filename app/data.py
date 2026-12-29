@@ -43,10 +43,10 @@ def _drop_unfinished_day(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _yahoo(symbol: str) -> pd.DataFrame:
+def _yahoo(symbol: str, start: str = "2013-01-01") -> pd.DataFrame:
     import yfinance as yf
 
-    raw = yf.Ticker(symbol).history(start="2013-01-01", interval="1d", auto_adjust=True)
+    raw = yf.Ticker(symbol).history(start=start, interval="1d", auto_adjust=True)
     if raw.empty:
         raise ValueError(f"No data for {symbol}")
     df = raw.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]].dropna()
@@ -75,3 +75,8 @@ def get_prices(symbol: str, live: bool = False) -> pd.DataFrame:
         df = clean(_demo(symbol) if DEMO else _yahoo(symbol))
         _cache[symbol] = (time.time(), df)
     return df if live else _drop_unfinished_day(df)
+
+
+def get_history(symbol: str, start: str) -> pd.DataFrame:
+    """Longer history for research; completed days only, not cached."""
+    return _drop_unfinished_day(clean(_yahoo(symbol, start)))
