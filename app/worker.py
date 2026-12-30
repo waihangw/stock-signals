@@ -12,7 +12,7 @@ import os
 import time
 from pathlib import Path
 
-from . import data
+from . import caution, data, store
 from .notify import DEFAULT_WATCHLIST, send
 from .signals import run
 
@@ -66,17 +66,20 @@ def load_state() -> dict:
 
 def check(symbols: list[str]) -> None:
     spy = data.get_prices("SPY", live=True)
-    rows, failed = [], []
+    rows, readings, failed = [], [], []
     for symbol in symbols:
         try:
-            latest = run(data.get_prices(symbol, live=True), spy, "2015-01-01")["latest"]
+            prices = data.get_prices(symbol, live=True)
+            latest = run(prices, spy, "2015-01-01")["latest"]
             rows.append({"symbol": symbol, **latest})
+            readings.append({"symbol": symbol, **caution.assess(prices, spy)})
         except Exception:
             log.exception("Could not check %s", symbol)
             failed.append(symbol)
     today = data.ny_now().strftime("%Y-%m-%d")
+    store.save([r for r in readings if r["date"] == today], data.ny_now())
     messages, state = updates(load_state(), rows, today, data.is_provisional(today))
-    if messages:
+    if messages and os.getenv("NTFY_TOPIC"):
         send("\n".join(messages))
     # Saved only after a successful send, so a failed alert is retried.
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -90,7 +93,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     watchlist = os.getenv("WATCHLIST") or DEFAULT_WATCHLIST
     symbols = [s.strip().upper() for s in watchlist.split(",") if s.strip()]
-    send("Stock signals worker started: " + ", ".join(symbols))
+    if os.getenv("NTFY_TOPIC"):
+        send("Stock signals worker started: " + ", ".join(symbols))
+    else:
+        log.info("NTFY_TOPIC not set: recording only, no notifications")
     failures = 0
     while True:
         if market_window(data.ny_now()):
@@ -100,7 +106,7 @@ def main() -> None:
             except Exception as e:
                 failures += 1
                 log.error("Check failed: %s", e)
-                if failures == 3:  # warn once, not every 5 minutes
+                if failures == 3 and os.getenv("NTFY_TOPIC"):  # warn once, not every 5 minutes
                     try:
                         send(f"Warning: 3 checks in a row failed. {e}")
                     except RuntimeError:

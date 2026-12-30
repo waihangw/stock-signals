@@ -4,6 +4,10 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8000:8000"   # not public: the app has no login
+    environment:
+      DB_PATH: /data/stocks.db
+    volumes:
+      - state:/data
     logging: &logs
       options: {max-size: "5m", max-file: "3"}
   worker:
@@ -13,6 +17,7 @@ services:
     env_file: .env
     environment:
       STATE_FILE: /data/state.json
+      DB_PATH: /data/stocks.db
     volumes:
       - state:/data
     logging: *logs

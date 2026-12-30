@@ -7,7 +7,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 
-from . import data, health
+from . import caution, data, health, store
 from .signals import Rules, run
 
 app = FastAPI(title="Stock Signals")
@@ -47,6 +47,28 @@ def market_health():
     except Exception:
         log.exception("Failed to assess market health")
         raise HTTPException(502, "Could not load market data")
+
+
+@app.get("/api/caution")
+def caution_list(symbols: str):
+    names = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))[:30]
+    rows = []
+    try:
+        spy = data.get_prices("SPY", live=True)
+    except Exception:
+        log.exception("Failed to load SPY")
+        raise HTTPException(502, "Could not load market data")
+    for name in names:
+        if not SYMBOL.match(name):
+            continue
+        try:
+            row = caution.assess(data.get_prices(name, live=True), spy)
+            rows.append({"symbol": name, **row, "days_flagged": store.days_flagged(name)})
+        except Exception:
+            log.exception("Could not assess %s", name)
+    order = ["High caution", "Caution", "Stretched", "No flags"]
+    rows.sort(key=lambda r: (order.index(r["level"]), -len(r["flags"])))
+    return {"rows": rows}
 
 
 @app.get("/api/scan")

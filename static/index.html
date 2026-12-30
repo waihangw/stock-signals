@@ -25,6 +25,8 @@
   #banner { color:#f5b942; }
   #health { background:#1a2132; border-radius:8px; padding:10px 12px; margin-bottom:12px; line-height:1.6; }
   #health small { color:#9aa4b8; display:block; }
+  h2 { font-size:16px; margin:8px 0; } #c-note { display:block; color:#9aa4b8; margin:6px 0 14px; }
+  .high { color:#ff5c5c; font-weight:700; } .warn { color:#f5b942; }
   .Healthy { color:#2ecc71; } .Mixed { color:#f5b942; } .Weak { color:#ff5c5c; }
   footer { color:#9aa4b8; font-size:12px; margin-top:12px; }
 </style>
@@ -37,6 +39,12 @@
   <div id="h-momentum"></div>
   <small id="h-note"></small>
 </section>
+<h2>Caution list</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Symbol</th><th>Level</th><th>Close</th><th>Days flagged</th><th>Why</th></tr></thead>
+  <tbody id="caution"></tbody>
+</table></div>
+<small id="c-note"></small>
 <form id="form">
   <label>Watchlist<input id="symbols" size="34"></label>
   <label>From<input id="start" type="date" value="2015-01-01"></label>
@@ -131,6 +139,20 @@ async function loadHealth() {
   }
 }
 
+async function loadCaution() {
+  try {
+    const { rows } = await getJSON("/api/caution?" + new URLSearchParams({ symbols: $("symbols").value }));
+    $("caution").replaceChildren(...rows.map(r => {
+      const tr = row([r.symbol, r.level, r.close, r.days_flagged || "-", r.flags.join("; ") || "-"]);
+      tr.children[1].className = r.level === "High caution" ? "high" : r.level === "No flags" ? "" : "warn";
+      tr.onclick = () => show(r.symbol, null);
+      return tr;
+    }));
+  } catch (err) {
+    $("caution").replaceChildren(row([err.message]));
+  }
+}
+
 function makeChart(id) {
   const el = $(id);
   const chart = LightweightCharts.createChart(el, {
@@ -182,9 +204,10 @@ async function show(symbol, tr) {
   } catch (err) { $("banner").textContent = err.message; }
 }
 
-$("form").onsubmit = scan;
-setInterval(() => { loadHealth(); scan(); }, 5 * 60 * 1000);
+$("form").onsubmit = e => { loadCaution(); scan(e); };
+setInterval(() => { loadHealth(); loadCaution(); scan(); }, 5 * 60 * 1000);
 loadHealth();
+loadCaution();
 scan();
 </script>
 </body>

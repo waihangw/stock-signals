@@ -2,7 +2,7 @@ name: Backtest report
 on:
   workflow_dispatch:
   push:
-    paths: [app/report.py, app/signals.py, app/compare.py, app/rotation.py]
+    paths: [app/report.py, app/signals.py, app/compare.py, app/rotation.py, app/caution.py, app/flagtest.py]
 permissions:
   contents: read
 jobs:
@@ -17,6 +17,7 @@ jobs:
       - run: python -m app.report
       - run: python -m app.compare
       - run: python -m app.rotation
+      - run: python -m app.flagtest
       - uses: actions/upload-artifact@v4
         with:
           name: backtest-report

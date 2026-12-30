@@ -70,3 +70,7 @@ Compare alternative rules: python -m app.compare
 Published monthly ETF rules: python -m app.rotation
 
 The dashboard shows a monthly market health panel (app/health.py).
+
+## Caution list
+Warning flags per stock. With the worker running, 5-minute readings are kept 7 calendar days and daily summaries 90 days (app/store.py).
+Test the flags: python -m app.flagtest
